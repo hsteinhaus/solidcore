@@ -1616,6 +1616,11 @@ impl FilletBrep {
 
         // when a new 3DCurve was constructed by surf/surf intersection
         if let Some(c) = new_curves {
+            if let Some(cv) = c.curve_3d.as_ref() {
+                let ivl = cv.natural_interval();
+                let (a, z) = (cv.evaluate_point(k, ivl.min())?, cv.evaluate_point(k, ivl.max())?);
+                eprintln!("ZZR rib {e:?} start {a:?} d {:e}/{:e} end {z:?} d {:e}/{:e}", a.distance(start_pnt), a.distance(end_pnt), z.distance(end_pnt), z.distance(start_pnt));
+            }
             // save 3DCurve and UVTrimCurves, and set the owner
             set_edge_curve(self.brep_mut(), e, c.curve_3d)?;
             self.set_uv(prim, c.uv_curve1)?;

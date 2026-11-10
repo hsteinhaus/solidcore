@@ -157,7 +157,12 @@ fn ends_off(k: &Kernel, b: &Brep, lines: bool, tol: f64) -> Vec<String> {
             let at = vertex::point(b, v.unwrap()).unwrap();
             let d = curve.evaluate_point(k, t).unwrap().distance(at);
             if d >= tol {
-                off.push(format!("{e:?} {d:e} from {at:?}"));
+                let faces: Vec<String> = edge::faces(b, e, None)
+                    .unwrap()
+                    .into_iter()
+                    .map(|f| format!("{f:?} {:.40}", format!("{:?}", b.face(f).unwrap().surface)))
+                    .collect();
+                off.push(format!("{e:?} {d:e} from {at:?} faces {faces:?}"));
             }
         }
     }
