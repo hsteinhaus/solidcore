@@ -230,6 +230,8 @@ pub struct OffsetExecutive {
     /// intersects their faces' offsets as upstream does, not taking them as mated (only
     /// with `Kernel::fixes.offset_extended_edges_mated`).
     pub(super) unmated_edgeuses: BTreeSet<EdgeuseId>,
+    /// Not upstream (WR-768): offset vertices the trim pass put on a new edge curve's end.
+    pub(super) placed_vertices: BTreeSet<VertexId>,
     /// The faces of a local operation and the surfaces replacing theirs, in step (the
     /// part of `SmLocalOperationGeometryCreation` the executive reads: `m_vFaces`,
     /// `m_vSurfaces`).
@@ -285,6 +287,7 @@ impl OffsetExecutive {
             extension_bound: None,
             collapsed_faces: Vec::new(),
             unmated_edgeuses: BTreeSet::new(),
+            placed_vertices: BTreeSet::new(),
             local_faces: Vec::new(),
             local_surfaces: Vec::new(),
         }

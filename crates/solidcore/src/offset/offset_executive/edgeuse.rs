@@ -1243,6 +1243,16 @@ impl CreatorExecutive<Handle> for Executive<'_> {
         }
     }
 
+    fn vertex_placed(&self, vertex: Handle) -> bool {
+        matches!(vertex.object, Object::Topology(Arena::Offset, EntityRef::Vertex(v)) if self.inner.placed_vertices.contains(&v))
+    }
+
+    fn mark_vertex_placed(&mut self, vertex: Handle) {
+        if let Object::Topology(Arena::Offset, EntityRef::Vertex(v)) = vertex.object {
+            self.inner.placed_vertices.insert(v);
+        }
+    }
+
     fn get_create_extended_surface<B: OffsetBrep<Handle>>(
         &mut self,
         k: &Kernel,

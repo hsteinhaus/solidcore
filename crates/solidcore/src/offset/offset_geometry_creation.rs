@@ -437,6 +437,16 @@ pub trait OffsetExecutive<O> {
     fn note_unmated_edgeuse(&mut self, original: O) {
         let _ = original;
     }
+    /// Not upstream (WR-768): whether `vertex` (of the offset B-rep) was put on a new edge
+    /// curve's end in this trim pass. The default keeps no record.
+    fn vertex_placed(&self, vertex: O) -> bool {
+        let _ = vertex;
+        false
+    }
+    /// Not upstream (WR-768): `vertex` was put on a new edge curve's end.
+    fn mark_vertex_placed(&mut self, vertex: O) {
+        let _ = vertex;
+    }
     /// `GetCreateExtendedSurface(pBase, rUVDomainOfOffset, rpExtSurface)`: the extension
     /// of `base` cached by the executive (`m_vSurfExtSurf`), created on a miss by
     /// extending `base` exactly ruled by its face's offset reach (not upstream: upstream
@@ -2248,6 +2258,7 @@ impl OffsetGeometryCreation {
         &self,
         k: &Kernel,
         brep: &mut impl OffsetBrep<O>,
+        executive: &mut impl OffsetExecutive<O>,
         edgeuse: O,
         curve_3d: Option<O>,
         uv_curve: Option<O>,
@@ -2357,13 +2368,18 @@ impl OffsetGeometryCreation {
         brep.edgeuse_set_uv_trim_curve(k, edgeuse, uv_curve, edge_tol)?;
 
         // when given a 3DCurve - Update pEdgeuse Start and End Vertex->Positions = rp3DCurve->Evals
+        // (not upstream, WR-768: an end goes to the new curve's end only where that point lies
+        // no farther from the vertex's faces than the vertex does, whichever edge comes last;
+        // a fitted curve extended past its edge ends off the point the edges cross at, and
+        // upstream's last edge moved the vertex there: Pixracer_Basis Shell1, 8.4e-7 off the
+        // edge between two tangent faces)
         if curve_3d.is_some() {
             // Update the geometry of the start vertex.
             let v = brep
                 .edgeuse_vertex(edgeuse)?
                 .ok_or(dangling("edge use without vertex"))?;
             let pnt = edgeuse_normalized_evaluate(k, brep, edgeuse, 0.0, false, false, true)?; // FALSE = 3d Eval
-            brep.set_vertex_point(k, v, pnt)?;
+            Self::move_vertex_to_curve_end(k, brep, executive, v, pnt)?;
 
             // Update the geometry of the other vertex
             let mate = brep
@@ -2373,7 +2389,7 @@ impl OffsetGeometryCreation {
                 .edgeuse_vertex(mate)?
                 .ok_or(dangling("edge use without vertex"))?;
             let pnt = edgeuse_normalized_evaluate(k, brep, edgeuse, 1.0, false, false, true)?;
-            brep.set_vertex_point(k, v, pnt)?;
+            Self::move_vertex_to_curve_end(k, brep, executive, v, pnt)?;
         } // end given 3DCurve check
 
         // all done
@@ -3338,6 +3354,69 @@ impl OffsetGeometryCreation {
 
     /// `GlobalPointSolve(interval, op, point, tol, target, NULL, requested, solutions)`
     /// of the curve behind `curve` over its natural interval.
+    /// Not upstream (WR-768): `vertex` goes to `pnt`, a new edge curve's end; when the trim pass
+    /// put it on another new curve's end already, only if `pnt` lies no farther from the
+    /// surfaces of the vertex's faces than its point does.
+    fn move_vertex_to_curve_end<O: ClassObject + SolutionObject>(
+        k: &Kernel,
+        brep: &mut impl OffsetBrep<O>,
+        executive: &mut impl OffsetExecutive<O>,
+        vertex: O,
+        pnt: Point3,
+    ) -> Result<()> {
+        let now = brep.vertex_point(vertex)?;
+        if executive.vertex_placed(vertex)
+            && now != pnt
+            && Self::faces_gap(k, brep, vertex, pnt)? > Self::faces_gap(k, brep, vertex, now)?
+        {
+            return Ok(());
+        }
+        executive.mark_vertex_placed(vertex);
+        brep.set_vertex_point(k, vertex, pnt)
+    }
+
+    /// How far `p` lies from the surface of the face at `vertex` it is farthest from.
+    fn faces_gap<O: ClassObject + SolutionObject>(
+        k: &Kernel,
+        brep: &impl OffsetBrep<O>,
+        vertex: O,
+        p: Point3,
+    ) -> Result<f64> {
+        let mut faces: Vec<O> = Vec::new();
+        for e in brep.vertex_edges(vertex)? {
+            for f in brep.edge_faces(e)? {
+                if !faces.contains(&f) {
+                    faces.push(f);
+                }
+            }
+        }
+        let tol = brep.brep_tolerance(vertex)?;
+        let mut most = 0.0f64;
+        for f in faces {
+            let Some(sur) = brep.face_surface(f)? else {
+                continue;
+            };
+            let mut surface = surface_of(brep, sur)?.clone_for_evaluation()?;
+            surface.set_owner(None);
+            let domain = surface.natural_uv_domain_with_nurb(k)?;
+            let sols: SolutionArray<O> = surface.global_point_solve(
+                k,
+                None,
+                &domain,
+                SolverOperation::Minimize,
+                p,
+                tol,
+                None,
+                SolutionRequested::Single,
+            )?;
+            let Some(sol) = sols.get(0) else { continue };
+            let q =
+                surface.evaluate_point(k, Point2::new(sol.start.param(0)?, sol.start.param(1)?))?;
+            most = most.max(distance(p, q));
+        }
+        Ok(most)
+    }
+
     fn point_solve<O: ClassObject + SolutionObject>(
         k: &Kernel,
         brep: &impl OffsetBrep<O>,
@@ -3731,6 +3810,7 @@ impl OffsetGeometryCreation {
         let r = self.replace_edge_curves(
             k,
             brep,
+            executive,
             offset_edgeuse.ok_or(dangling("null offset edge use"))?,
             Some(lifted_h),
             Some(uv_curve_extended_h),
@@ -3747,7 +3827,15 @@ impl OffsetGeometryCreation {
             };
             // GWC:BUG?? These two Edgeuses point to the same edge - these two calls should
             //           have the same 3DCurve
-            self.replace_edge_curves(k, brep, other_off, Some(lifted_copy_h), Some(other), None)?;
+            self.replace_edge_curves(
+                k,
+                brep,
+                executive,
+                other_off,
+                Some(lifted_copy_h),
+                Some(other),
+                None,
+            )?;
         } // end pOtherOffsetEdgeuse existence check
 
         // all done
@@ -4037,6 +4125,7 @@ impl OffsetGeometryCreation {
         self.replace_edge_curves(
             k,
             brep,
+            executive,
             offset_edgeuse,
             Some(curve_3d_found),
             Some(uv_curve1_found),
@@ -4049,6 +4138,7 @@ impl OffsetGeometryCreation {
         self.replace_edge_curves(
             k,
             brep,
+            executive,
             other_offset_edgeuse,
             Some(copy_3d_h),
             Some(uv_curve2_found),

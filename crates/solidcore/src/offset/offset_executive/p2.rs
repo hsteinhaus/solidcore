@@ -656,6 +656,8 @@ impl OffsetExecutive {
             }
 
             // cpp:684–722: the claimed mark only tags original edge uses here.
+            // (WR-768: a vertex's placements count within this trim pass only)
+            self.placed_vertices.clear();
             with_mark_lock(kernel, ALL_MARKS, |kernel, mark_type| {
                 let mut marked = BTreeSet::new();
                 for &edgeuse in &offset_edgeuses {
@@ -790,6 +792,8 @@ impl OffsetExecutive {
         }
 
         let mapped = order_edgeuses_by_brep(original, &self.mapped_original_edgeuses())?;
+        // (WR-768: a vertex's placements count within this trim pass only)
+        self.placed_vertices.clear();
         with_mark_lock(kernel, ALL_MARKS, |kernel, mark_type| {
             // The same claimed mark reaches both mapped-edge passes. Source and
             // result keys stay disjoint through p1's synchronization and Copy calls.
