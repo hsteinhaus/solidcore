@@ -104,9 +104,70 @@ fn shell1_is_fusions() {
 /// faces, a valid body, the rails' ends on those rounds where Fusion has them.
 #[test]
 fn fillet4_is_fusions() {
-    use solidcore::blend::fillet_executive::api::fillet_edges;
     use solidcore::geom::vector3d::Point3;
     use solidcore::topology::brep::validation::{check_brep, CheckLevel};
+    let (mut k, mut b) = fillet4();
+    let check = check_brep(&mut k, &mut b, CheckLevel::Level2).unwrap();
+    assert!(check.is_valid(), "{:?}", check.lines());
+    assert_eq!(p1::faces(&b, None).unwrap().len(), 64);
+    let fusion = Point3::new(44.72971, 25.98097, 0.50002);
+    let near = p1::vertices(&b, None)
+        .unwrap()
+        .into_iter()
+        .map(|v| vertex::point(&b, v).unwrap().distance(fusion))
+        .fold(f64::INFINITY, f64::min);
+    assert!(near < 1e-5, "{near}");
+}
+
+/// After Fillet4 every straight edge ends on its vertices (the rounds' crossings put on the
+/// seams take their edges along: a seam edge left 1.39e-5 past its vertex drew a sketch's
+/// projected line past it, where Fusion's ends on the vertex).
+#[test]
+fn fillet4s_lines_end_on_their_vertices() {
+    let (k, b) = fillet4();
+    let off = ends_off(&k, &b, true, 1e-9);
+    assert!(off.is_empty(), "{}", off.join("\n"));
+}
+
+/// After Fillet4 every fitted edge ends on its vertices too. Not yet: at each seam crossing a
+/// round's fitted edge passes 4.24e-8 from its vertex (its fit is not held to the crossing).
+#[test]
+#[ignore = "a round's fitted edge passes 4.24e-8 from its crossing vertex"]
+fn fillet4s_fitted_edges_end_on_their_vertices() {
+    let (k, b) = fillet4();
+    let off = ends_off(&k, &b, false, 1e-8);
+    assert!(off.is_empty(), "{}", off.join("\n"));
+}
+
+/// The ends of `b`'s lines (`lines`) or other edges farther than `tol` from their vertices.
+fn ends_off(k: &Kernel, b: &Brep, lines: bool, tol: f64) -> Vec<String> {
+    use solidcore::curve::curve::CurveKind;
+    let mut off = Vec::new();
+    for e in p1::edges(b, None).unwrap() {
+        let curve = edge::curve(b, e).unwrap().unwrap();
+        if matches!(curve.kind(), CurveKind::Line(_)) != lines {
+            continue;
+        }
+        let ivl = edge::interval(b, e).unwrap();
+        let ends = [
+            (edge::start_vertex(b, e).unwrap(), ivl.min()),
+            (edge::end_vertex(b, e).unwrap(), ivl.max()),
+        ];
+        for (v, t) in ends {
+            let at = vertex::point(b, v.unwrap()).unwrap();
+            let d = curve.evaluate_point(k, t).unwrap().distance(at);
+            if d >= tol {
+                off.push(format!("{e:?} {d:e} from {at:?}"));
+            }
+        }
+    }
+    off
+}
+
+/// Fillet4 (r 3, the arm ends' eight vertical plate corners) on Shell1's body.
+fn fillet4() -> (Kernel, Brep) {
+    use solidcore::blend::fillet_executive::api::fillet_edges;
+    use solidcore::geom::vector3d::Point3;
     let mut b = shell1().unwrap();
     let mut k = Kernel::default();
     k.fixes = UpstreamFixes::all();
@@ -130,14 +191,5 @@ fn fillet4_is_fusions() {
         .collect();
     assert_eq!(edges.len(), 8);
     fillet_edges(&mut k, &mut b, &edges, 3.0, 1, 1, 1.0).unwrap();
-    let check = check_brep(&mut k, &mut b, CheckLevel::Level2).unwrap();
-    assert!(check.is_valid(), "{:?}", check.lines());
-    assert_eq!(p1::faces(&b, None).unwrap().len(), 64);
-    let fusion = Point3::new(44.72971, 25.98097, 0.50002);
-    let near = p1::vertices(&b, None)
-        .unwrap()
-        .into_iter()
-        .map(|v| vertex::point(&b, v).unwrap().distance(fusion))
-        .fold(f64::INFINITY, f64::min);
-    assert!(near < 1e-5, "{near}");
+    (k, b)
 }
