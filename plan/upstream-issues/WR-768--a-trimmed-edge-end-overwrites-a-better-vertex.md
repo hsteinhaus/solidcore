@@ -1,0 +1,8 @@
+#### WR-768. A shell's rim vertex is moved off the edge between two tangent faces by the last edge trimmed there
+- **Severity:** Wrong result (vertex within tolerance but off its exact point; SolidCraft's Pixracer_Basis Shell1: 2.35e-7 off the tangency line, Combine1 then refused by SMLib's check: Face Near missing Seam)
+- **Area:** Offset (extended offset's trim pass: `ReplaceEdgeCurves`)
+- **Location:** Rust: `offset/offset_geometry_creation.rs` (`replace_edge_curves`, `move_vertex_to_curve_end`, `faces_gap`), `offset/offset_executive/{p1,p2,edgeuse}.rs` (the pass's placed vertices).
+- **What happens:** each new edge curve moves both its vertices to its ends, so the last edge trimmed at a vertex wins. A fitted curve extended past its edge ends off the point the edges cross at: the tangency line's edge puts the vertex exactly on the line, the rim curve's end then moves it 8.4e-7 off, and the merges halve it twice.
+- **Fix:** within one trim pass a vertex's first placement is taken, a later one only where it lies no farther from the surfaces of the vertex's faces: the pass ends at its best candidate, whatever the order. The marks are cleared before each pass.
+- **Open:** the 8 rim edges' tolerance derived later (WR-545's UV trim curves of the exact ellipse) is 6.59e-5 (was 4e-5): DropCurve's fit of the UV curve deviates 1.65e-5 (was 6.2e-6), the geometry being exact. Acceptance pending; an exact rational pcurve for a plane-cylinder conic is the alternative.
+- **Confirmed:** `crates/solidcore-ops/tests/shell_tangent_trim.rs` (Body34's shell input; the rim vertices on their tangency lines to 1e-9); Pixracer_Basis steps 0-37 with all checks on.
