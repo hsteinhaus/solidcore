@@ -100,23 +100,24 @@
       "ungraded": {}
     },
     "fillets": {
-      "cases": 265,
+      "cases": 266,
       "chain": {
         "13": 4,
         "2": 6,
         "4": 236,
+        "5": 1,
         "7": 2,
         "8": 1
       },
       "expressible": 41,
       "not_expressible": 16,
-      "operation_expressible": 249,
+      "operation_expressible": 250,
       "reasons": {
         "SolidCraft has no command for it yet": 2,
         "refused or failed in SolidCraft, not in a kernel operation": 14
       },
       "ungraded": {
-        "continuity": 205,
+        "continuity": 206,
         "faces": 2,
         "refusal \"angle\"": 1,
         "refusal \"continues tangentially\"": 3,
