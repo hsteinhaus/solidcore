@@ -824,6 +824,15 @@ pub struct UpstreamFixes {
     /// `plan/upstream-issues/WR-84--addendum-2026-11-01-propagate-step-off-failure.md`).
     /// Off by default for pinned C++ parity.
     pub edgeuse_convexity_propagates_step_off_failure: bool,
+    /// [`crate::topology::edgeuse::p2::is_convex_radial_sector`] decides a cusp (faces
+    /// tangent at the edge, their binormals pointing the same way) by the faces' normal
+    /// curvatures across the edge, where its first-order test is degenerate: a knife edge
+    /// (material of zero angle between the faces) is convex, a slit (a whole turn) is not.
+    /// Upstream takes every cusp for not convex, so an Nx1 fillet corner on a knife edge
+    /// took its convex side edges for the opposite convexity and built an end patch whose
+    /// edges fenced the side faces' cut-off tips in: they stayed, and the merged body was
+    /// not orientable (1005). Not upstream or in the fork.
+    pub edgeuse_cusp_convexity: bool,
     /// `SmPointSet3d::SetUpCentroid` sums every full 50-point block when the point count
     /// is a positive multiple of 50 (`extras == 0`) instead of starting with a 0-point
     /// block that drops the last 50 points (returning `(0, 0, 0)` for 50 points), and

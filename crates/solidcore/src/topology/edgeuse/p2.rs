@@ -574,6 +574,22 @@ pub fn is_convex_radial_sector(
             norm2 = norm2.unitize_or_z();
         }
 
+        // (not upstream, `fixes.edgeuse_cusp_convexity`) a cusp is decided to second order:
+        // a knife edge is convex, a slit is not
+        if k.fixes.edgeuse_cusp_convexity && tol_deg == 0.0 {
+            match cusp_sector(
+                k,
+                b,
+                [eu, radial_eu],
+                ivl.evaluate(t),
+                [bin, norm, bin2, norm2],
+            )? {
+                Some(true) => continue,
+                Some(false) => return Ok(false),
+                None => {}
+            }
+        }
+
         // when SurfaceNormal is in same direction of OtherSurface Binormal - its not
         // convex
         if norm2.dot(bin) > dot_product_limit && norm.dot(bin2) > dot_product_limit {
@@ -582,6 +598,72 @@ pub fn is_convex_radial_sector(
     }
 
     Ok(true)
+}
+
+/// Not upstream (`fixes.edgeuse_cusp_convexity`): the sector between `eus` (an edge use
+/// and its radial) at `parameter`, `vectors` their binormals and face use normals there,
+/// at a cusp (faces tangent within `SM_EFF_ZERO_SQRT`, binormals the same way), where the
+/// first-order test reads rounding noise. The faces part to second order: along the
+/// binormal face `j` lies `s^2/2 kj` behind its normal (`kj` its normal curvature across
+/// the edge, signed by its face use normal), so `k0 + k1 > 0` is a knife edge (zero angle,
+/// `Some(true)`), `< 0` a slit (a whole turn, `Some(false)`). `None`: no cusp, osculating
+/// faces (`|k0 + k1|` within `SM_EFF_ZERO_SQRT (1 + |k0| + |k1|)`) or a failed evaluation.
+///
+/// # Errors
+///
+/// [`SolidError::Unported`] and [`SolidError::Cancelled`] of the evaluations.
+fn cusp_sector(
+    k: &Kernel,
+    b: &mut Brep,
+    eus: [EdgeuseId; 2],
+    parameter: f64,
+    vectors: [Vec3; 4],
+) -> Result<Option<bool>> {
+    let [bin, norm, bin2, norm2] = vectors.map(Vec3::unitize_or_z);
+    if norm2.dot(bin).abs() >= EFF_ZERO_SQRT
+        || norm.dot(bin2).abs() >= EFF_ZERO_SQRT
+        || bin.dot(bin2) <= 0.0
+    {
+        return Ok(None);
+    }
+    let mut kappa = [0.0_f64; 2];
+    for (kappa, eu) in kappa.iter_mut().zip(eus) {
+        let curvature = (|| {
+            let opts = BinormalOptions {
+                want_uv_vector: true,
+            };
+            let eval = crate::topology::edgeuse::p3::evaluate_binormal_uv(
+                k, b, eu, parameter, false, &opts,
+            )?;
+            let f = face(b, eu)?.ok_or_else(|| null("IsConvexRadialSector: no face"))?;
+            let surface = b
+                .face(f)?
+                .surface
+                .as_ref()
+                .ok_or_else(|| null("IsConvexRadialSector: no surface"))?;
+            let uv_dir = eval
+                .uv_vector
+                .ok_or_else(|| null("IsConvexRadialSector: no UV direction"))?;
+            let derivs =
+                surface.evaluate_directional_derivs(k, eval.eval.uv, uv_dir, 2, true, true)?;
+            let (Some(d1), Some(d2)) = (derivs.get(1), derivs.get(2)) else {
+                return Err(null("IsConvexRadialSector: no derivatives"));
+            };
+            let speed_sq = d1.dot(*d1);
+            if speed_sq < EFF_ZERO {
+                return Err(null("IsConvexRadialSector: no speed"));
+            }
+            Ok(eval.eval.face_normal.unitize_or_z().dot(*d2) / speed_sq)
+        })();
+        *kappa = match curvature {
+            Ok(c) => c,
+            Err(e @ (SolidError::Unported { .. } | SolidError::Cancelled { .. })) => return Err(e),
+            Err(_) => return Ok(None),
+        };
+    }
+    let [k0, k1] = kappa;
+    let parting = k0 + k1;
+    Ok((parting.abs() > EFF_ZERO_SQRT * (1.0 + k0.abs() + k1.abs())).then_some(parting > 0.0))
 }
 
 // ---- UV trim curves -----------------------------------------------------------------------
